@@ -1,0 +1,28 @@
+diff -ru src/hdf5-orig/src/H5Fsuper_cache.c src/hdf5-2.2.0/src/H5Fsuper_cache.c
+--- src/hdf5-orig/src/H5Fsuper_cache.c	2026-07-28 22:06:33.000000000 +0000
++++ src/hdf5-2.2.0/src/H5Fsuper_cache.c	2026-12-26 02:47:13.549096113 +0000
+@@ -507,6 +507,8 @@
+             if (H5_IS_BUFFER_OVERFLOW(image, 2, end))
+                 HGOTO_ERROR(H5E_FILE, H5E_OVERFLOW, NULL, "image pointer is out of bounds");
+             UINT16DECODE(image, chunk_btree_k);
++            if (chunk_btree_k == 0)
++                HGOTO_ERROR(H5E_FILE, H5E_BADRANGE, NULL, "bad 1/2 rank for chunked storage B-tree nodes");
+ 
+             /* Reserved bytes are present only in version 1 */
+             if (sblock->super_vers == HDF5_SUPERBLOCK_VERSION_1) {
+diff -ru src/hdf5-orig/src/H5Obtreek.c src/hdf5-2.2.0/src/H5Obtreek.c
+--- src/hdf5-orig/src/H5Obtreek.c	2026-07-28 22:06:33.000000000 +0000
++++ src/hdf5-2.2.0/src/H5Obtreek.c	2026-12-26 02:47:13.549255925 +0000
+@@ -102,6 +102,12 @@
+         HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
+     UINT16DECODE(p, mesg->sym_leaf_k);
+ 
++    /* A rank of zero makes B-tree and symbol table nodes with no room for an
++     * entry, which insertions then overrun.
++     */
++    if (mesg->btree_k[H5B_CHUNK_ID] == 0 || mesg->btree_k[H5B_SNODE_ID] == 0 || mesg->sym_leaf_k == 0)
++        HGOTO_ERROR(H5E_OHDR, H5E_BADRANGE, NULL, "bad 1/2 rank for v1 B-tree or symbol table nodes");
++
+     /* Set return value */
+     ret_value = (void *)mesg;
+ 

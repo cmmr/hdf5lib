@@ -1,3 +1,10 @@
+# hdf5lib 2.2.0.3
+
+* Fixed an endless loop in HDF5, which R could not interrupt, when a corrupt file's global heap (where variable-length strings and virtual dataset mappings are stored) holds a free space object of size 0. HDF5 now reports an error.
+* Fixed HDF5 writing outside its buffers when adding a chunked dataset or a group to a corrupt file whose superblock gives a B-tree or symbol table rank of 0. HDF5 now refuses to open such a file.
+
+
+
 # hdf5lib 2.2.0.2
 
 * Fixed R never exiting on Windows once the Blosc or Blosc2 filter had used more than one thread. Windows ends the worker threads before HDF5 shuts down, and freeing them then waited forever; now they are left to the system, and chunks HDF5 writes during shutdown are compressed on one thread. Packages no longer need to free the threads themselves before R exits.

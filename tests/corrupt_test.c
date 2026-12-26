@@ -1,0 +1,231 @@
+/* Opens files that were corrupted on purpose, to check that HDF5 reports an
+   error for each instead of looping forever or writing outside its buffers.
+   Every case starts as a valid file made in memory, then has a few bytes
+   changed, so there are no fixtures to keep.  test-corrupt.r runs the cases in
+   a child R process, under a time limit. */
+
+#include <R.h>
+#include <Rinternals.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <hdf5.h>
+
+/* HDF5's metadata checksum: not in the public headers, but in the library. */
+uint32_t H5_checksum_metadata(const void *data, size_t len, uint32_t initval);
+
+#define N_CASES 8
+static const char *case_names[N_CASES] = {
+  "global heap: free space object of size 0",
+  "global heap: free space object smaller than its header",
+  "global heap: object size that wraps around when padded",
+  "global heap: object larger than its collection",
+  "superblock: chunk B-tree rank of 0",
+  "superblock extension: chunk B-tree rank of 0",
+  "superblock extension: group B-tree rank of 0",
+  "superblock extension: symbol table leaf rank of 0"
+};
+
+static void put_le(uint8_t *p, uint64_t value, int n) {
+  for (int i = 0; i < n; i++) p[i] = (uint8_t)(value >> (8 * i));
+}
+
+static uint64_t get_le(const uint8_t *p, int n) {
+  uint64_t value = 0;
+  for (int i = 0; i < n; i++) value |= (uint64_t)p[i] << (8 * i);
+  return value;
+}
+
+/* The first occurrence of a byte pattern, or NULL */
+static uint8_t *find_bytes(uint8_t *buf, size_t n, const void *pattern, size_t len) {
+  for (size_t i = 0; i + len <= n; i++)
+    if (memcmp(buf + i, pattern, len) == 0) return buf + i;
+  return NULL;
+}
+
+
+/* --- A Valid File --- */
+/* One dataset of variable-length strings, in a file whose chunk B-tree rank is
+   7 rather than the default 32, so that the file stores its B-tree ranks. */
+static uint8_t *make_file(int superblock_ext, size_t *size) {
+
+  const char *strings[3] = {"one", "two", "a longer third string"};
+  hsize_t     dim        = 3;
+  uint8_t    *image      = NULL;
+  ssize_t     n          = -1;
+
+  hid_t fapl = H5Pcreate(H5P_FILE_ACCESS);
+  hid_t fcpl = H5Pcreate(H5P_FILE_CREATE);
+  H5Pset_fapl_core(fapl, 65536, 0);
+  H5Pset_libver_bounds(fapl, superblock_ext ? H5F_LIBVER_V18 : H5F_LIBVER_EARLIEST, H5F_LIBVER_LATEST);
+  H5Pset_istore_k(fcpl, 7);
+
+  hid_t fid   = H5Fcreate("corrupt_test.h5", H5F_ACC_TRUNC, fcpl, fapl);
+  hid_t type  = H5Tcopy(H5T_C_S1);
+  hid_t space = H5Screate_simple(1, &dim, NULL);
+  H5Tset_size(type, H5T_VARIABLE);
+
+  hid_t dset = H5Dcreate2(fid, "strings", type, space, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+  if (dset >= 0 && H5Dwrite(dset, type, H5S_ALL, H5S_ALL, H5P_DEFAULT, strings) >= 0 &&
+      H5Fflush(fid, H5F_SCOPE_GLOBAL) >= 0)
+    n = H5Fget_file_image(fid, NULL, 0);
+
+  if (n > 0 && (image = (uint8_t *)malloc((size_t)n)) != NULL)
+    n = H5Fget_file_image(fid, image, (size_t)n);
+
+  H5Dclose(dset); H5Sclose(space); H5Tclose(type); H5Fclose(fid);
+  H5Pclose(fcpl); H5Pclose(fapl);
+
+  *size = (n > 0) ? (size_t)n : 0;
+  return image;
+}
+
+
+/* --- Its Corruption --- */
+
+/* Header of the first global heap object with the given index.  A collection is
+   a 16-byte header, then objects: index (2 bytes), reference count (2),
+   reserved (4), size (8), and the data, padded to 8 bytes.  Object 0 is the
+   free space, and its size counts its own header. */
+static uint8_t *heap_object(uint8_t *image, size_t size, unsigned int idx) {
+  uint8_t *heap = find_bytes(image, size, "GCOL\001", 5);
+  if (heap == NULL) return NULL;
+  uint64_t heap_size = get_le(heap + 8, 8);
+  if (heap_size > (uint64_t)(size - (size_t)(heap - image))) return NULL;
+  for (uint64_t at = 16; at + 16 <= heap_size; ) {
+    uint64_t obj_size = get_le(heap + at + 8, 8);
+    if (get_le(heap + at, 2) == idx) return heap + at;
+    if (get_le(heap + at, 2) == 0) return NULL;
+    at += 16 + (obj_size + 7) / 8 * 8;
+  }
+  return NULL;
+}
+
+static int corrupt_heap(uint8_t *image, size_t size, unsigned int idx, uint64_t obj_size) {
+  uint8_t *obj = heap_object(image, size, idx);
+  if (obj == NULL) return -1;
+  put_le(obj + 8, obj_size, 8);
+  return 0;
+}
+
+/* A version 1 superblock: the ranks are at bytes 16 (symbol table leaf), 18
+   (group B-tree) and 24 (chunk B-tree). */
+static int corrupt_superblock(uint8_t *image, size_t size) {
+  if (size < 26 || image[8] != 1 || get_le(image + 24, 2) != 7) return -1;
+  put_le(image + 24, 0, 2);
+  return 0;
+}
+
+/* Later superblocks keep the ranks (chunk B-tree, group B-tree, leaf) in a
+   message of the superblock extension's object header, which has a checksum. */
+static int corrupt_superblock_ext(uint8_t *image, size_t size, int which) {
+
+  static const uint8_t ranks[7] = {0, 7, 0, 16, 0, 4, 0};
+  if (size < 28 || image[8] < 2) return -1;
+  uint64_t addr = get_le(image + 20, 8);
+  if (addr > size - 32) return -1;
+
+  uint8_t *ohdr = image + addr;
+  if (memcmp(ohdr, "OHDR\002", 5) != 0) return -1;
+  int     flags  = ohdr[5];
+  int     nbytes = 1 << (flags & 3);
+  size_t  prefix = 6 + ((flags & 0x20) ? 16 : 0) + ((flags & 0x10) ? 4 : 0);
+  size_t  len    = prefix + (size_t)nbytes + (size_t)get_le(ohdr + prefix, nbytes);
+  if (len + 4 > size - addr) return -1;
+
+  uint8_t *msg = find_bytes(ohdr, len, ranks, sizeof(ranks));
+  if (msg == NULL) return -1;
+  put_le(msg + 1 + 2 * which, 0, 2);
+  put_le(ohdr + len, H5_checksum_metadata(ohdr, len, 0), 4);
+  return 0;
+}
+
+static int corrupt_file(uint8_t *image, size_t size, int which) {
+  switch (which) {
+    case 0:  return corrupt_heap(image, size, 0, 0);
+    case 1:  return corrupt_heap(image, size, 0, 8);
+    case 2:  return corrupt_heap(image, size, 1, UINT64_C(0xFFFFFFFFFFFFFFF9));
+    case 3:  return corrupt_heap(image, size, 1, 1 << 20);
+    case 4:  return corrupt_superblock(image, size);
+    default: return corrupt_superblock_ext(image, size, which - 5);
+  }
+}
+
+
+/* --- Its Use --- */
+/* Read the strings, then add a dataset with several chunks and a group with
+   several members.  Returns 0 if all of it works, or -1. */
+static int use_file(uint8_t *image, size_t size) {
+
+  int     result    = -1;
+  char   *strs[3]   = {NULL, NULL, NULL};
+  int     values[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+  hsize_t dim = 8, chunk = 1;
+  char    name[16];
+
+  hid_t fapl = H5Pcreate(H5P_FILE_ACCESS);
+  H5Pset_fapl_core(fapl, 65536, 0);
+  H5Pset_file_image(fapl, image, size);
+  H5Pset_libver_bounds(fapl, H5F_LIBVER_EARLIEST, H5F_LIBVER_LATEST);
+  hid_t fid = H5Fopen("corrupt_test.h5", H5F_ACC_RDWR, fapl);
+  H5Pclose(fapl);
+  if (fid < 0) return -1;
+
+  hid_t type   = H5Tcopy(H5T_C_S1);
+  hid_t space  = H5Screate_simple(1, &dim, NULL);
+  hid_t dcpl   = H5Pcreate(H5P_DATASET_CREATE);
+  hid_t dset   = -1, chunks = -1, group = -1;
+  H5Tset_size(type, H5T_VARIABLE);
+  H5Pset_chunk(dcpl, 1, &chunk);
+
+  if ((dset = H5Dopen2(fid, "strings", H5P_DEFAULT)) < 0) goto done;
+  if (H5Dread(dset, type, H5S_ALL, H5S_ALL, H5P_DEFAULT, strs) < 0) goto done;
+  if (strs[2] == NULL || strcmp(strs[2], "a longer third string") != 0) goto done;
+
+  chunks = H5Dcreate2(fid, "chunks", H5T_NATIVE_INT, space, H5P_DEFAULT, dcpl, H5P_DEFAULT);
+  if (chunks < 0) goto done;
+  if (H5Dwrite(chunks, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, values) < 0) goto done;
+
+  if ((group = H5Gcreate2(fid, "group", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT)) < 0) goto done;
+  for (int i = 0; i < 20; i++) {
+    snprintf(name, sizeof(name), "link%d", i);
+    if (H5Lcreate_soft("/strings", group, name, H5P_DEFAULT, H5P_DEFAULT) < 0) goto done;
+  }
+  if (H5Fflush(fid, H5F_SCOPE_GLOBAL) < 0) goto done;
+  result = 0;
+
+done:
+  for (int i = 0; i < 3; i++) if (strs[i] != NULL) H5free_memory(strs[i]);
+  if (group  >= 0) H5Gclose(group);
+  if (chunks >= 0) H5Dclose(chunks);
+  if (dset   >= 0) H5Dclose(dset);
+  H5Pclose(dcpl); H5Sclose(space); H5Tclose(type);
+  if (H5Fclose(fid) < 0) result = -1;
+  return result;
+}
+
+
+/* Run one case: 0 if the valid file works and the corrupted one is refused */
+SEXP C_corrupt_test(SEXP sexp_case) {
+
+  int      which  = Rf_asInteger(sexp_case);
+  size_t   size   = 0;
+  int      valid, corrupted, refused;
+
+  if (which < 0 || which >= N_CASES) return R_NilValue;
+  H5Eset_auto2(H5E_DEFAULT, NULL, NULL);
+
+  uint8_t *image = make_file(which > 4, &size);
+  if (image == NULL) Rf_error("Could not make a file to corrupt");
+
+  valid     = use_file(image, size) == 0;
+  corrupted = corrupt_file(image, size, which) == 0;
+  refused   = corrupted && use_file(image, size) < 0;
+  free(image);
+
+  if (!valid)     Rf_error("%s: the file did not work before it was corrupted", case_names[which]);
+  if (!corrupted) Rf_error("%s: could not find the bytes to corrupt", case_names[which]);
+  if (!refused)   Rf_error("%s: HDF5 reported no error", case_names[which]);
+
+  return Rf_mkString(case_names[which]);
+}

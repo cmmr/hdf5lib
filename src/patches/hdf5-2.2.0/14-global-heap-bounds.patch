@@ -1,0 +1,26 @@
+diff -ru src/hdf5-orig/src/H5HGcache.c src/hdf5-2.2.0/src/H5HGcache.c
+--- src/hdf5-orig/src/H5HGcache.c	2026-07-28 22:06:33.000000000 +0000
++++ src/hdf5-2.2.0/src/H5HGcache.c	2026-12-26 02:47:24.211326014 +0000
+@@ -335,6 +335,8 @@
+             if (H5_IS_BUFFER_OVERFLOW(p, H5F_sizeof_size(f), p_end))
+                 HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
+             H5F_DECODE_LENGTH(f, p, heap->obj[idx].size);
++            if (heap->obj[idx].size > heap->size)
++                HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, NULL, "heap object is larger than its collection");
+ 
+             /* Object
+              *
+@@ -357,6 +359,13 @@
+             else
+                 need = heap->obj[idx].size;
+ 
++            /* Every entry holds at least an object header.  A free space
++             * object that claims to be smaller (e.g. zero bytes) is corrupt,
++             * and would keep this loop from advancing.
++             */
++            if (need < H5HG_SIZEOF_OBJHDR(f))
++                HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, NULL, "bad heap object size");
++
+             /* Make sure the extra padding doesn't cause us to overrun
+              * the buffer
+              */

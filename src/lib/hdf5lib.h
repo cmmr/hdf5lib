@@ -14,8 +14,8 @@
 #define HDF5LIB_VERSION_MAJOR     2
 #define HDF5LIB_VERSION_MINOR     2
 #define HDF5LIB_VERSION_PATCH     0
-#define HDF5LIB_VERSION_REVISION  2
-#define HDF5LIB_VERSION_STRING    "2.2.0.2"
+#define HDF5LIB_VERSION_REVISION  3
+#define HDF5LIB_VERSION_STRING    "2.2.0.3"
 
 #define HDF5LIB_VERSION_NUMBER(major, minor, patch, revision) \
   ((major) * 1000000 + (minor) * 10000 + (patch) * 100 + (revision))
