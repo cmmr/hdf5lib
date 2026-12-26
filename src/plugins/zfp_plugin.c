@@ -631,6 +631,11 @@ static size_t H5Z_filter_zfp(unsigned int flags, size_t cd_nelmts, const unsigne
         if (0 == (zfld = zfp_field_alloc())) PUSH_AND_GOTO(H5E_NOSPACE, 0, "field alloc failed");
         zfp_field_set_metadata(zfld, zfp_meta);
 
+        /* ZFP spends at least one bit on each block.  Dimensions with more
+           blocks than the chunk has bits are corrupt, and could keep ZFP busy
+           for hours decoding values that are not there. */
+        if (zfp_field_blocks(zfld) / 8 > nbytes) PUSH_AND_GOTO(H5E_CANTFILTER, 0, "ZFP chunk is truncated or corrupt");
+
         bsize = zfp_field_size(zfld, 0);
         switch (zfp_field_type(zfld)) {
             case zfp_type_int32:  dsize = sizeof(int32_t);  break;

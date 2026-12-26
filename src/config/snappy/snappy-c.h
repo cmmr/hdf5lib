@@ -54,7 +54,8 @@ static inline snappy_status snappy_compress(const char* input,
     return status;
 }
 
-/* Wrapper for decompression */
+/* Wrapper for decompression.  *uncompressed_length holds the size of
+   `uncompressed` on entry. */
 static inline snappy_status snappy_uncompress(const char* compressed,
                                               size_t compressed_length,
                                               char* uncompressed,
@@ -64,6 +65,7 @@ static inline snappy_status snappy_uncompress(const char* compressed,
     /* First, parse the snappy header to get the exact uncompressed length */
     int status = csnappy_get_uncompressed_length(compressed, (uint32_t)compressed_length, &uncomp_len);
     if (status < 0) return status;
+    if (uncomp_len > *uncompressed_length) return CSNAPPY_E_OUTPUT_INSUF;
 
     /* Now decompress safely */
     status = csnappy_decompress(compressed, (uint32_t)compressed_length, uncompressed, uncomp_len);

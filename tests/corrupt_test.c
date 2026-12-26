@@ -10,11 +10,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <hdf5.h>
+#include <hdf5lib.h>
 
 /* HDF5's metadata checksum: not in the public headers, but in the library. */
 uint32_t H5_checksum_metadata(const void *data, size_t len, uint32_t initval);
 
-#define N_CASES 12
+#define N_CASES 14
 static const char *case_names[N_CASES] = {
   "global heap: free space object of size 0",
   "global heap: free space object smaller than its header",
@@ -26,8 +27,10 @@ static const char *case_names[N_CASES] = {
   "superblock extension: symbol table leaf rank of 0",
   "attribute: reference datatype too small for a reference",
   "contiguous storage: larger than any file",
+  "chunked storage: a group's B-tree for an index",
   "virtual dataset: its own source",
-  "virtual datasets: each the source of the other"
+  "virtual datasets: each the source of the other",
+  "Blosc chunk: more Snappy data than fits in its block"
 };
 
 static void put_le(uint8_t *p, uint64_t value, int n) {
@@ -50,13 +53,14 @@ static uint8_t *find_bytes(uint8_t *buf, size_t n, const void *pattern, size_t l
 
 /* --- A Valid File --- */
 /* One dataset of variable-length strings, with an attribute of (null) object
-   references, in a file whose chunk B-tree rank is 7 rather than the default 32,
-   so that the file stores its B-tree ranks. */
+   references, and one of integers in chunks, in a file whose chunk B-tree rank
+   is 7 rather than the default 32, so that the file stores its B-tree ranks. */
 static uint8_t *make_file(int superblock_ext, size_t *size) {
 
   const char *strings[3] = {"one", "two", "a longer third string"};
   hobj_ref_t  refs[3]    = {0, 0, 0};
-  hsize_t     dim        = 3;
+  int         ints[3]    = {1, 2, 3};
+  hsize_t     dim        = 3, chunk = 1;
   uint8_t    *image      = NULL;
   ssize_t     n          = -1;
 
@@ -72,16 +76,20 @@ static uint8_t *make_file(int superblock_ext, size_t *size) {
   H5Tset_size(type, H5T_VARIABLE);
 
   hid_t dset = H5Dcreate2(fid, "strings", type, space, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+  hid_t dcpl = H5Pcreate(H5P_DATASET_CREATE);
+  H5Pset_chunk(dcpl, 1, &chunk);
+  hid_t chunked = H5Dcreate2(fid, "chunked", H5T_NATIVE_INT, space, H5P_DEFAULT, dcpl, H5P_DEFAULT);
   hid_t attr = H5Acreate2(dset, "refs", H5T_STD_REF_OBJ, space, H5P_DEFAULT, H5P_DEFAULT);
   if (attr >= 0 && H5Awrite(attr, H5T_STD_REF_OBJ, refs) >= 0 &&
       H5Dwrite(dset, type, H5S_ALL, H5S_ALL, H5P_DEFAULT, strings) >= 0 &&
+      H5Dwrite(chunked, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, ints) >= 0 &&
       H5Fflush(fid, H5F_SCOPE_GLOBAL) >= 0)
     n = H5Fget_file_image(fid, NULL, 0);
 
   if (n > 0 && (image = (uint8_t *)malloc((size_t)n)) != NULL)
     n = H5Fget_file_image(fid, image, (size_t)n);
 
-  H5Aclose(attr); H5Dclose(dset); H5Sclose(space); H5Tclose(type); H5Fclose(fid);
+  H5Aclose(attr); H5Dclose(dset); H5Dclose(chunked); H5Pclose(dcpl); H5Sclose(space); H5Tclose(type); H5Fclose(fid);
   H5Pclose(fcpl); H5Pclose(fapl);
 
   *size = (n > 0) ? (size_t)n : 0;
@@ -171,6 +179,23 @@ static int corrupt_storage(uint8_t *image, size_t size) {
   return -1;
 }
 
+/* The chunked dataset's layout: version 3, class 2 (chunked), one dimension more
+   than the dataset has, then the address of its B-tree.  Point it at the root
+   group's, which comes first in the file. */
+static int corrupt_chunk_index(uint8_t *image, size_t size) {
+  uint8_t *root = find_bytes(image, size, "TREE\000", 5);
+  if (root == NULL) return -1;
+  for (size_t i = 0; i + 11 <= size; i++) {
+    uint8_t *p = image + i;
+    uint64_t addr = get_le(p + 3, 8);
+    if (p[0] == 3 && p[1] == 2 && p[2] == 2 && addr < size - 5 && memcmp(image + addr, "TREE\001", 5) == 0) {
+      put_le(p + 3, (uint64_t)(root - image), 8);
+      return 0;
+    }
+  }
+  return -1;
+}
+
 static int corrupt_file(uint8_t *image, size_t size, int which) {
   switch (which) {
     case 0:  return corrupt_heap(image, size, 0, 0);
@@ -180,6 +205,7 @@ static int corrupt_file(uint8_t *image, size_t size, int which) {
     case 4:  return corrupt_superblock(image, size);
     case 8:  return corrupt_attribute(image, size);
     case 9:  return corrupt_storage(image, size);
+    case 10: return corrupt_chunk_index(image, size);
     default: return corrupt_superblock_ext(image, size, which - 5);
   }
 }
@@ -187,8 +213,8 @@ static int corrupt_file(uint8_t *image, size_t size, int which) {
 
 /* --- Its Use --- */
 /* Read the strings and references, add a dataset with several chunks and a group
-   with several members, then delete the strings, whether or not the rest went
-   well.  Returns 0 if all of it works, or -1. */
+   with several members, and read the integers.  Then delete the strings, whether
+   or not the rest went well.  Returns 0 if all of it works, or -1. */
 static int use_file(uint8_t *image, size_t size) {
 
   int     result    = -1;
@@ -209,7 +235,7 @@ static int use_file(uint8_t *image, size_t size) {
   hid_t type   = H5Tcopy(H5T_C_S1);
   hid_t space  = H5Screate_simple(1, &dim, NULL);
   hid_t dcpl   = H5Pcreate(H5P_DATASET_CREATE);
-  hid_t dset   = -1, chunks = -1, group = -1, attr = -1;
+  hid_t dset   = -1, chunks = -1, group = -1, attr = -1, chunked = -1;
   H5Tset_size(type, H5T_VARIABLE);
   H5Pset_chunk(dcpl, 1, &chunk);
 
@@ -229,6 +255,10 @@ static int use_file(uint8_t *image, size_t size) {
     snprintf(name, sizeof(name), "link%d", i);
     if (H5Lcreate_soft("/strings", group, name, H5P_DEFAULT, H5P_DEFAULT) < 0) goto done;
   }
+  if ((chunked = H5Dopen2(fid, "chunked", H5P_DEFAULT)) < 0) goto done;
+  if (H5Dread(chunked, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, values) < 0) goto done;
+  if (values[0] != 1 || values[2] != 3) goto done;
+
   if (H5Fflush(fid, H5F_SCOPE_GLOBAL) < 0) goto done;
   result = 0;
 
@@ -237,6 +267,7 @@ done:
   if (group  >= 0) H5Gclose(group);
   if (chunks >= 0) H5Dclose(chunks);
   if (attr   >= 0) H5Aclose(attr);
+  if (chunked >= 0) H5Dclose(chunked);
   if (dset   >= 0) H5Dclose(dset);
   H5Pclose(dcpl); H5Sclose(space); H5Tclose(type);
   if (H5Ldelete(fid, "strings", H5P_DEFAULT) < 0) result = -1;
@@ -279,6 +310,52 @@ static int use_circle(const char *source) {
 }
 
 
+/* --- A Blosc Chunk --- */
+/* A chunk of 4096 bytes, compressed as one Snappy block, whose Snappy data
+   expands to 1 MB.  Returns 0 if reading it fails. */
+#define SNAPPY_COPIES 16384
+static int use_snappy(void) {
+
+  unsigned int cd[7]  = {0, 0, 0, 0, 5, 0, 3};   /* level 5, no shuffle, Snappy */
+  hsize_t      dim    = 4096, offset = 0;
+  size_t       csize  = 16 + 4 + 4 + 5 + 3 * SNAPPY_COPIES;
+  uint8_t     *chunk  = (uint8_t *)calloc(csize, 1), *data = (uint8_t *)malloc(4096);
+  int          result = -1;
+
+  /* Blosc's header: versions, flags (not split, Snappy), type size, then the
+     sizes of the data, of a block, and of the chunk; then the only block's
+     place in the chunk, and its size */
+  uint8_t *p = chunk;
+  p[0] = 2; p[1] = 1; p[2] = 0x50; p[3] = 1;
+  put_le(p + 4, 4096, 4); put_le(p + 8, 4096, 4); put_le(p + 12, csize, 4);
+  put_le(p + 16, 20, 4);  put_le(p + 20, csize - 24, 4);
+  /* Snappy's: the expanded size, a literal byte, and copies of 64 bytes */
+  p += 24;
+  put_le(p, 0x408081, 3); p += 3;                /* 1 + 64 * SNAPPY_COPIES */
+  *p++ = 0; *p++ = 'a';
+  for (int i = 0; i < SNAPPY_COPIES; i++) { *p++ = 63 << 2 | 2; *p++ = 1; *p++ = 0; }
+
+  hdf5lib_register_all_filters();
+  hid_t fapl  = H5Pcreate(H5P_FILE_ACCESS);
+  hid_t space = H5Screate_simple(1, &dim, NULL);
+  hid_t dcpl  = H5Pcreate(H5P_DATASET_CREATE);
+  H5Pset_fapl_core(fapl, 65536, 0);
+  H5Pset_chunk(dcpl, 1, &dim);
+  H5Pset_filter(dcpl, 32001, H5Z_FLAG_MANDATORY, 7, cd);
+  hid_t fid  = H5Fcreate("snappy_test.h5", H5F_ACC_TRUNC, H5P_DEFAULT, fapl);
+  hid_t dset = H5Dcreate2(fid, "snappy", H5T_NATIVE_UINT8, space, H5P_DEFAULT, dcpl, H5P_DEFAULT);
+
+  if (dset >= 0 && H5Dwrite_chunk(dset, H5P_DEFAULT, 0, &offset, csize, chunk) >= 0 &&
+      H5Dread(dset, H5T_NATIVE_UINT8, H5S_ALL, H5S_ALL, H5P_DEFAULT, data) < 0)
+    result = 0;
+
+  H5Dclose(dset); H5Pclose(dcpl); H5Sclose(space); H5Pclose(fapl);
+  if (H5Fclose(fid) < 0) result = -1;
+  free(chunk); free(data);
+  return result;
+}
+
+
 /* Run one case: its name if HDF5 reported an error, or an R error if not */
 SEXP C_corrupt_test(SEXP sexp_case) {
 
@@ -289,8 +366,8 @@ SEXP C_corrupt_test(SEXP sexp_case) {
   if (which < 0 || which >= N_CASES) return R_NilValue;
   H5Eset_auto2(H5E_DEFAULT, NULL, NULL);
 
-  if (which >= 10) {
-    if (use_circle(which == 10 ? "one" : "two") < 0)
+  if (which >= 11) {
+    if ((which == 13 ? use_snappy() : use_circle(which == 11 ? "one" : "two")) < 0)
       Rf_error("%s: HDF5 reported no error", case_names[which]);
     return Rf_mkString(case_names[which]);
   }

@@ -1,0 +1,218 @@
+diff -ru src/hdf5-orig/src/H5B.c src/hdf5-2.3.1/src/H5B.c
+--- src/hdf5-orig/src/H5B.c
++++ src/hdf5-2.3.1/src/H5B.c
+@@ -150,6 +150,7 @@ static herr_t H5B__insert_child(H5B_t *bt, unsigned *bt_flags, unsigned idx, had
+ static herr_t H5B__split(H5F_t *f, H5B_ins_ud_t *bt_ud, unsigned idx, void *udata,
+                          H5B_ins_ud_t *split_bt_ud /*out*/);
+ static H5B_t *H5B__copy(const H5B_t *old_bt);
++static H5B_t *H5B__protect(H5F_t *f, haddr_t addr, H5B_cache_ud_t *udata, unsigned flags);
+ 
+ /*********************/
+ /* Package Variables */
+@@ -256,6 +257,48 @@ done:
+     FUNC_LEAVE_NOAPI(ret_value)
+ } /* end H5B_create() */
+ 
++/*-------------------------------------------------------------------------
++ * Function:    H5B__protect
++ *
++ * Purpose:     Protect a B-tree node, making sure it is of the type of
++ *              tree being searched.  H5B__cache_deserialize() checks the
++ *              type of a node read from the file, but a corrupt address
++ *              can also lead to a node that is in the metadata cache
++ *              already, for a tree of the other type.  Its keys are of
++ *              another size, so using it would overrun them.
++ *
++ * Return:      Success:    Pointer to the protected node
++ *              Failure:    NULL
++ *
++ *-------------------------------------------------------------------------
++ */
++static H5B_t *
++H5B__protect(H5F_t *f, haddr_t addr, H5B_cache_ud_t *udata, unsigned flags)
++{
++    H5B_t *bt        = NULL; /* B-tree node */
++    H5B_t *ret_value = NULL; /* Return value */
++
++    FUNC_ENTER_PACKAGE
++
++    assert(f);
++    assert(udata);
++    assert(udata->type);
++
++    if (NULL == (bt = (H5B_t *)H5AC_protect(f, H5AC_BT, addr, udata, flags)))
++        HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, NULL, "unable to protect B-tree node");
++    if (((H5B_shared_t *)H5UC_GET_OBJ(bt->rc_shared))->type->id != udata->type->id)
++        HGOTO_ERROR(H5E_BTREE, H5E_BADTYPE, NULL, "B-tree node is of another type of tree");
++
++    ret_value = bt;
++
++done:
++    if (NULL == ret_value && bt)
++        if (H5AC_unprotect(f, H5AC_BT, addr, bt, H5AC__NO_FLAGS_SET) < 0)
++            HDONE_ERROR(H5E_BTREE, H5E_CANTUNPROTECT, NULL, "unable to release B-tree node");
++
++    FUNC_LEAVE_NOAPI(ret_value)
++} /* end H5B__protect() */
++
+ /*-------------------------------------------------------------------------
+  * Function:    H5B_find
+  *
+@@ -353,7 +396,7 @@ H5B_find_helper(H5F_t *f, const H5B_class_t *type, haddr_t addr, int exp_level,
+     cache_udata.type      = type;
+     cache_udata.rc_shared = rc_shared;
+     cache_udata.exp_level = exp_level;
+-    if (NULL == (bt = (H5B_t *)H5AC_protect(f, H5AC_BT, addr, &cache_udata, H5AC__READ_ONLY_FLAG)))
++    if (NULL == (bt = H5B__protect(f, addr, &cache_udata, H5AC__READ_ONLY_FLAG)))
+         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, FAIL, "unable to load B-tree node");
+ 
+     rt = bt->nchildren;
+@@ -484,7 +527,7 @@ H5B__split(H5F_t *f, H5B_ins_ud_t *bt_ud, unsigned idx, void *udata, H5B_ins_ud_
+     cache_udata.rc_shared = bt_ud->bt->rc_shared;
+     cache_udata.exp_level = H5B_UNKNOWN_NODELEVEL;
+     if (NULL == (split_bt_ud->bt =
+-                     (H5B_t *)H5AC_protect(f, H5AC_BT, split_bt_ud->addr, &cache_udata, H5AC__NO_FLAGS_SET)))
++                     H5B__protect(f, split_bt_ud->addr, &cache_udata, H5AC__NO_FLAGS_SET)))
+         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, FAIL, "unable to protect B-tree");
+     split_bt_ud->bt->level = bt_ud->bt->level;
+ 
+@@ -515,7 +558,7 @@ H5B__split(H5F_t *f, H5B_ins_ud_t *bt_ud, unsigned idx, void *udata, H5B_ins_ud_
+         H5B_t *tmp_bt;
+ 
+         if (NULL ==
+-            (tmp_bt = (H5B_t *)H5AC_protect(f, H5AC_BT, bt_ud->bt->right, &cache_udata, H5AC__NO_FLAGS_SET)))
++            (tmp_bt = H5B__protect(f, bt_ud->bt->right, &cache_udata, H5AC__NO_FLAGS_SET)))
+             HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, FAIL, "unable to load right sibling");
+ 
+         tmp_bt->left = split_bt_ud->addr;
+@@ -592,7 +635,7 @@ H5B_insert(H5F_t *f, const H5B_class_t *type, haddr_t addr, void *udata)
+     cache_udata.rc_shared = rc_shared;
+     cache_udata.exp_level = H5B_UNKNOWN_NODELEVEL;
+     bt_ud.addr            = addr;
+-    if (NULL == (bt_ud.bt = (H5B_t *)H5AC_protect(f, H5AC_BT, addr, &cache_udata, H5AC__NO_FLAGS_SET)))
++    if (NULL == (bt_ud.bt = H5B__protect(f, addr, &cache_udata, H5AC__NO_FLAGS_SET)))
+         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, FAIL, "unable to locate root of B-tree");
+ 
+     /* Insert the object */
+@@ -879,8 +922,7 @@ H5B__insert_helper(H5F_t *f, H5B_ins_ud_t *bt_ud, const H5B_class_t *type, uint8
+              * Follow the minimum branch out of this node to a subtree.
+              */
+             child_bt_ud.addr = bt->child[idx];
+-            if (NULL == (child_bt_ud.bt = (H5B_t *)H5AC_protect(f, H5AC_BT, child_bt_ud.addr, &cache_udata,
+-                                                                H5AC__NO_FLAGS_SET)))
++            if (NULL == (child_bt_ud.bt = H5B__protect(f, child_bt_ud.addr, &cache_udata, H5AC__NO_FLAGS_SET)))
+                 HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, H5B_INS_ERROR, "unable to load node");
+ 
+             if ((int)(my_ins = H5B__insert_helper(
+@@ -928,8 +970,7 @@ H5B__insert_helper(H5F_t *f, H5B_ins_ud_t *bt_ud, const H5B_class_t *type, uint8
+              */
+             idx              = bt->nchildren - 1;
+             child_bt_ud.addr = bt->child[idx];
+-            if (NULL == (child_bt_ud.bt = (H5B_t *)H5AC_protect(f, H5AC_BT, child_bt_ud.addr, &cache_udata,
+-                                                                H5AC__NO_FLAGS_SET)))
++            if (NULL == (child_bt_ud.bt = H5B__protect(f, child_bt_ud.addr, &cache_udata, H5AC__NO_FLAGS_SET)))
+                 HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, H5B_INS_ERROR, "unable to load node");
+ 
+             if ((int)(my_ins = H5B__insert_helper(
+@@ -982,8 +1023,7 @@ H5B__insert_helper(H5F_t *f, H5B_ins_ud_t *bt_ud, const H5B_class_t *type, uint8
+          */
+         assert(idx < bt->nchildren);
+         child_bt_ud.addr = bt->child[idx];
+-        if (NULL == (child_bt_ud.bt = (H5B_t *)H5AC_protect(f, H5AC_BT, child_bt_ud.addr, &cache_udata,
+-                                                            H5AC__NO_FLAGS_SET)))
++        if (NULL == (child_bt_ud.bt = H5B__protect(f, child_bt_ud.addr, &cache_udata, H5AC__NO_FLAGS_SET)))
+             HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, H5B_INS_ERROR, "unable to load node");
+ 
+         if ((int)(my_ins = H5B__insert_helper(f, &child_bt_ud, type, H5B_NKEY(bt, shared, idx),
+@@ -1137,7 +1177,7 @@ H5B__iterate_helper(H5F_t *f, const H5B_class_t *type, haddr_t addr, int exp_lev
+     cache_udata.type      = type;
+     cache_udata.rc_shared = rc_shared;
+     cache_udata.exp_level = exp_level;
+-    if (NULL == (bt = (H5B_t *)H5AC_protect(f, H5AC_BT, addr, &cache_udata, H5AC__READ_ONLY_FLAG)))
++    if (NULL == (bt = H5B__protect(f, addr, &cache_udata, H5AC__READ_ONLY_FLAG)))
+         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, H5_ITER_ERROR, "unable to load B-tree node");
+ 
+     /* Check for a corrupted B-tree node.  If the caller has told us what
+@@ -1265,7 +1305,7 @@ H5B__remove_helper(H5F_t *f, haddr_t addr, const H5B_class_t *type, int level, u
+     cache_udata.type      = type;
+     cache_udata.rc_shared = rc_shared;
+     cache_udata.exp_level = H5B_UNKNOWN_NODELEVEL;
+-    if (NULL == (bt = (H5B_t *)H5AC_protect(f, H5AC_BT, addr, &cache_udata, H5AC__NO_FLAGS_SET)))
++    if (NULL == (bt = H5B__protect(f, addr, &cache_udata, H5AC__NO_FLAGS_SET)))
+         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, H5B_INS_ERROR, "unable to load B-tree node");
+ 
+     rt = bt->nchildren;
+@@ -1366,8 +1406,7 @@ H5B__remove_helper(H5F_t *f, haddr_t addr, const H5B_class_t *type, int level, u
+                  * "critical" for any child in its node to maintain this
+                  * consistency (and avoid breaking key/child consistency) */
+                 if (H5_addr_defined(bt->left)) {
+-                    if (NULL == (sibling = (H5B_t *)H5AC_protect(f, H5AC_BT, bt->left, &cache_udata,
+-                                                                 H5AC__NO_FLAGS_SET)))
++                    if (NULL == (sibling = H5B__protect(f, bt->left, &cache_udata, H5AC__NO_FLAGS_SET)))
+                         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, H5B_INS_ERROR,
+                                     "unable to load node from tree");
+ 
+@@ -1386,8 +1425,7 @@ H5B__remove_helper(H5F_t *f, haddr_t addr, const H5B_class_t *type, int level, u
+                     sibling = NULL; /* Make certain future references will be caught */
+                 }                   /* end if */
+                 if (H5_addr_defined(bt->right)) {
+-                    if (NULL == (sibling = (H5B_t *)H5AC_protect(f, H5AC_BT, bt->right, &cache_udata,
+-                                                                 H5AC__NO_FLAGS_SET)))
++                    if (NULL == (sibling = H5B__protect(f, bt->right, &cache_udata, H5AC__NO_FLAGS_SET)))
+                         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, H5B_INS_ERROR,
+                                     "unable to unlink node from tree");
+ 
+@@ -1506,7 +1544,7 @@ H5B__remove_helper(H5F_t *f, haddr_t addr, const H5B_class_t *type, int level, u
+         assert(level > 0);
+ 
+         /* Update the rightmost key in the left sibling */
+-        if (NULL == (sibling = (H5B_t *)H5AC_protect(f, H5AC_BT, bt->left, &cache_udata, H5AC__NO_FLAGS_SET)))
++        if (NULL == (sibling = H5B__protect(f, bt->left, &cache_udata, H5AC__NO_FLAGS_SET)))
+             HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, H5B_INS_ERROR, "unable to protect node");
+ 
+         H5MM_memcpy(H5B_NKEY(sibling, shared, sibling->nchildren), H5B_NKEY(bt, shared, 0),
+@@ -1522,7 +1560,7 @@ H5B__remove_helper(H5F_t *f, haddr_t addr, const H5B_class_t *type, int level, u
+ 
+         /* Update the lefttmost key in the right sibling */
+         if (NULL ==
+-            (sibling = (H5B_t *)H5AC_protect(f, H5AC_BT, bt->right, &cache_udata, H5AC__NO_FLAGS_SET)))
++            (sibling = H5B__protect(f, bt->right, &cache_udata, H5AC__NO_FLAGS_SET)))
+             HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, H5B_INS_ERROR, "unable to protect node");
+ 
+         H5MM_memcpy(H5B_NKEY(sibling, shared, 0), H5B_NKEY(bt, shared, bt->nchildren), type->sizeof_nkey);
+@@ -1618,7 +1656,7 @@ H5B_delete(H5F_t *f, const H5B_class_t *type, haddr_t addr, void *udata)
+     cache_udata.type      = type;
+     cache_udata.rc_shared = rc_shared;
+     cache_udata.exp_level = H5B_UNKNOWN_NODELEVEL;
+-    if (NULL == (bt = (H5B_t *)H5AC_protect(f, H5AC_BT, addr, &cache_udata, H5AC__NO_FLAGS_SET)))
++    if (NULL == (bt = H5B__protect(f, addr, &cache_udata, H5AC__NO_FLAGS_SET)))
+         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, FAIL, "unable to load B-tree node");
+ 
+     /* Iterate over all children in tree, deleting them */
+@@ -1859,7 +1897,7 @@ H5B__get_info_helper(H5F_t *f, const H5B_class_t *type, haddr_t addr, const H5B_
+     cache_udata.type      = type;
+     cache_udata.rc_shared = rc_shared;
+     cache_udata.exp_level = H5B_UNKNOWN_NODELEVEL;
+-    if (NULL == (bt = (H5B_t *)H5AC_protect(f, H5AC_BT, addr, &cache_udata, H5AC__READ_ONLY_FLAG)))
++    if (NULL == (bt = H5B__protect(f, addr, &cache_udata, H5AC__READ_ONLY_FLAG)))
+         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, FAIL, "unable to load B-tree node");
+ 
+     /* Cache information from this node */
+@@ -1883,7 +1921,7 @@ H5B__get_info_helper(H5F_t *f, const H5B_class_t *type, haddr_t addr, const H5B_
+     while (H5_addr_defined(next_addr)) {
+         /* Protect the next node to the right */
+         addr = next_addr;
+-        if (NULL == (bt = (H5B_t *)H5AC_protect(f, H5AC_BT, addr, &cache_udata, H5AC__READ_ONLY_FLAG)))
++        if (NULL == (bt = H5B__protect(f, addr, &cache_udata, H5AC__READ_ONLY_FLAG)))
+             HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, FAIL, "B-tree node");
+ 
+         /* Cache information from this node */
+@@ -2001,7 +2039,7 @@ H5B_valid(H5F_t *f, const H5B_class_t *type, haddr_t addr)
+     cache_udata.type      = type;
+     cache_udata.rc_shared = rc_shared;
+     cache_udata.exp_level = H5B_UNKNOWN_NODELEVEL;
+-    if (NULL == (bt = (H5B_t *)H5AC_protect(f, H5AC_BT, addr, &cache_udata, H5AC__READ_ONLY_FLAG)))
++    if (NULL == (bt = H5B__protect(f, addr, &cache_udata, H5AC__READ_ONLY_FLAG)))
+         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, FAIL, "unable to protect B-tree node");
+ 
+ done:

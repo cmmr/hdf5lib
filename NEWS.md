@@ -1,12 +1,12 @@
 # hdf5lib 2.3.1.0
 
 * Fixed an endless loop in HDF5, which R could not interrupt, when a corrupt file's global heap (where variable-length strings and virtual dataset mappings are stored) holds a free space object of size 0.
-* Fixed HDF5 reading or writing outside its buffers on corrupt files: when adding a chunked dataset or a group to one whose superblock gives a B-tree or symbol table rank of 0, when using an attribute whose reference or variable-length datatype has the wrong size, and when deleting a dataset that claims to be larger than any file.
+* Fixed HDF5 reading or writing outside its buffers on corrupt files: ones with a B-tree or symbol table rank of 0, an attribute's reference or variable-length datatype of the wrong size, storage larger than any file, a group's B-tree as a dataset's chunk index, or scale-offset parameters for another chunk size.
+* Fixed the Blosc filter writing past its buffer when a corrupt chunk's Snappy data expands to more than its block, and the ZFP filter decoding for hours when corrupt parameters give a huge chunk.
 * Virtual datasets that are their own source, directly or through other virtual datasets, are now refused. Using one used to overflow the stack.
 * Dependency updates: HDF5 (2.2.0 to 2.3.1), c-blosc (1.21.6 to 1.21.7), c-blosc2 (3.3.3 to 3.10.1), csnappy (6c10c30 to 1.1.0), libaec (1.1.7 to 1.1.8), lz4 (1.10.0 to 1.12.0), and zstd (1.5.7 to 1.6.0). All include security fixes for corrupt data; HDF5's fix more than 20 CVEs. Files written with either version of hdf5lib can be read with the other.
 * Reading a virtual dataset now fails if a mapping selects elements its source dataset does not have (changed in HDF5 2.3.1). It used to return undefined values, or the wrong ones.
 * Dropped patches fixed upstream: HDF5's uninitialized modification time, c-blosc's `#warning` and `bool` type, and c-blosc2's `NULL` offsets chunk and overwritten source buffers (delta with truncate-precision).
-* Fixed the bundled snappy wrapper writing past the space Blosc gave it for incompressible data.
 
 
 

@@ -1,0 +1,14 @@
+diff -ru src/hdf5-orig/src/H5Zscaleoffset.c src/hdf5-2.3.1/src/H5Zscaleoffset.c
+--- src/hdf5-orig/src/H5Zscaleoffset.c
++++ src/hdf5-2.3.1/src/H5Zscaleoffset.c
+@@ -1360,7 +1360,9 @@ H5Z__filter_scaleoffset(unsigned flags, size_t cd_nelmts, const unsigned cd_valu
+         size_t used_bytes;
+         size_t unused_bytes;
+ 
+-        assert(nbytes == (size_t)d_nelmts * (size_t)p.size);
++        /* the filter's parameters, which may be corrupt, must describe this chunk */
++        if (nbytes != (size_t)d_nelmts * (size_t)p.size)
++            HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, 0, "invalid number of data elements");
+ 
+         /* before preprocess, convert to memory endianness order if needed */
+         if (need_convert)
