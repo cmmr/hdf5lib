@@ -14,7 +14,7 @@ The table below summarizes the key differences between the two packages.
 | Feature | `hdf5lib` (CRAN) | `Rhdf5lib` (Bioconductor) |
 |----|----|----|
 | **Installation** | Zero-configuration | Configurable at install-time |
-| **HDF5 Version** | Bundled & predictable (v2.2.0) | Variable (older bundle or system) |
+| **HDF5 Version** | Bundled & predictable (v2.3.1) | Variable (older bundle or system) |
 | **Compression Plugins** | **Bundled (Blosc2, Zstd, LZ4, etc.)** | Requires external/system libraries |
 | **Build Type** | Static library only | Static or shared library |
 | **Thread-Safety** | **Enabled by default** | Not supported |
@@ -41,7 +41,7 @@ The table below summarizes the key differences between the two packages.
 
 ### 2. HDF5 Version
 
-- **`hdf5lib`** bundles a modern version of HDF5 (v2.2.0). This gives
+- **`hdf5lib`** bundles a modern version of HDF5 (v2.3.1). This gives
   developers immediate access to the latest features, bug fixes, and
   performance improvements, such as native complex number support and
   better UTF-8 handling on Windows.
@@ -94,11 +94,11 @@ The table below summarizes the key differences between the two packages.
 
 - **`hdf5lib`** offers a predictable dependency. The version of the
   `hdf5lib` package itself tells you the version of the underlying HDF5
-  C library. For example, `hdf5lib` version `2.2.0.x` bundles HDF5
-  version `2.2.0`. This allows a downstream package developer to specify
+  C library. For example, `hdf5lib` version `2.3.1.x` bundles HDF5
+  version `2.3.1`. This allows a downstream package developer to specify
   a minimum `hdf5lib` version in their `DESCRIPTION` file (e.g.,
-  `hdf5lib (>= 2.2.0)`) and be certain that they are working with at
-  least HDF5 v2.2.0 and that key features like thread-safety are
+  `hdf5lib (>= 2.3.1)`) and be certain that they are working with at
+  least HDF5 v2.3.1 and that key features like thread-safety are
   enabled.
 
 - **`Rhdf5lib`**’s package version is not correlated with the version of

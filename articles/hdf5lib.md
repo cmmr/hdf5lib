@@ -162,5 +162,5 @@ Now, you can use your new function from R:
 
 library(myhdf5package)
 get_hdf5_version()
-#> "2.2.0"
+#> "2.3.1"
 ```
