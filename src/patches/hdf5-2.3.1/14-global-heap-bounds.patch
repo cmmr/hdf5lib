@@ -1,0 +1,17 @@
+diff -ru src/hdf5-orig/src/H5HGcache.c src/hdf5-2.3.1/src/H5HGcache.c
+--- src/hdf5-orig/src/H5HGcache.c	2026-12-26 03:06:39.260566488 +0000
++++ src/hdf5-2.3.1/src/H5HGcache.c	2026-12-26 03:06:39.283561459 +0000
+@@ -349,6 +349,13 @@
+                 HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+             heap->obj[idx].size = tmp_hsize;
+ 
++            /* An object can't be larger than its collection.  Check before
++             * using the size, which could wrap around when it is aligned or
++             * added to a pointer.
++             */
++            if (heap->obj[idx].size > heap->size)
++                HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, NULL, "heap object is larger than its collection");
++
+             /* Object
+              *
+              * Points to beginning of object, INCLUDING the header.

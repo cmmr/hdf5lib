@@ -1,0 +1,28 @@
+diff -ru src/hdf5-orig/src/H5Fsuper_cache.c src/hdf5-2.3.1/src/H5Fsuper_cache.c
+--- src/hdf5-orig/src/H5Fsuper_cache.c	2026-12-26 02:55:05.460107518 +0000
++++ src/hdf5-2.3.1/src/H5Fsuper_cache.c	2026-12-26 02:55:05.505058062 +0000
+@@ -508,6 +508,8 @@
+             if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+                 HGOTO_ERROR(H5E_FILE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+             chunk_btree_k = tmp_u16;
++            if (chunk_btree_k == 0)
++                HGOTO_ERROR(H5E_FILE, H5E_BADRANGE, NULL, "bad 1/2 rank for chunked storage B-tree nodes");
+ 
+             /* Reserved bytes are present only in version 1 */
+             if (sblock->super_vers == HDF5_SUPERBLOCK_VERSION_1) {
+diff -ru src/hdf5-orig/src/H5Obtreek.c src/hdf5-2.3.1/src/H5Obtreek.c
+--- src/hdf5-orig/src/H5Obtreek.c	2026-12-26 02:55:05.475579152 +0000
++++ src/hdf5-2.3.1/src/H5Obtreek.c	2026-12-26 02:55:05.508959978 +0000
+@@ -106,6 +106,12 @@
+         HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+     mesg->sym_leaf_k = tmp_u16;
+ 
++    /* A rank of zero makes B-tree and symbol table nodes with no room for an
++     * entry, which insertions then overrun.
++     */
++    if (mesg->btree_k[H5B_CHUNK_ID] == 0 || mesg->btree_k[H5B_SNODE_ID] == 0 || mesg->sym_leaf_k == 0)
++        HGOTO_ERROR(H5E_OHDR, H5E_BADRANGE, NULL, "bad 1/2 rank for v1 B-tree or symbol table nodes");
++
+     /* Set return value */
+     ret_value = (void *)mesg;
+ 

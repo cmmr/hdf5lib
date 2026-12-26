@@ -1,0 +1,31 @@
+diff -ru src/hdf5-orig/src/H5Aint.c src/hdf5-2.3.1/src/H5Aint.c
+--- src/hdf5-orig/src/H5Aint.c
++++ src/hdf5-2.3.1/src/H5Aint.c
+@@ -746,6 +746,13 @@ H5A__read(const H5A_t *attr, const H5T_t *mem_type, void *buf)
+         src_type_size = H5T_GET_SIZE(attr->shared->dt);
+         dst_type_size = H5T_GET_SIZE(mem_type);
+ 
++        /* The stored value was sized when the attribute was decoded, by the size
++         * its datatype gives.  A corrupt size for a reference or variable-length
++         * type is corrected since, and more would be used than was stored.
++         */
++        if (attr->shared->data && nelmts * src_type_size > attr->shared->data_size)
++            HGOTO_ERROR(H5E_ATTR, H5E_BADSIZE, FAIL, "attribute's value is smaller than its datatype");
++
+         /* Check if the attribute has any data yet, if not, fill with zeroes */
+         if (attr->obj_opened && !attr->shared->data)
+             memset(buf, 0, (dst_type_size * nelmts));
+@@ -860,6 +867,13 @@ H5A__write(H5A_t *attr, const H5T_t *mem_type, const void *buf)
+         src_type_size = H5T_GET_SIZE(mem_type);
+         dst_type_size = H5T_GET_SIZE(attr->shared->dt);
+ 
++        /* The stored value was sized when the attribute was decoded, by the size
++         * its datatype gives.  A corrupt size for a reference or variable-length
++         * type is corrected since, and more would be used than was stored.
++         */
++        if (attr->shared->data && nelmts * dst_type_size > attr->shared->data_size)
++            HGOTO_ERROR(H5E_ATTR, H5E_BADSIZE, FAIL, "attribute's value is smaller than its datatype");
++
+         /* Convert memory buffer into disk buffer */
+         /* Set up type conversion function */
+         if (NULL == (tpath = H5T_path_find(mem_type, attr->shared->dt)))

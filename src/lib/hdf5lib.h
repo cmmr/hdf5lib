@@ -12,10 +12,10 @@
    behind defined().  HDF5's own version is in H5_VERS_MAJOR, H5_VERS_MINOR,
    H5_VERS_RELEASE, and H5_VERSION_GE(). */
 #define HDF5LIB_VERSION_MAJOR     2
-#define HDF5LIB_VERSION_MINOR     2
-#define HDF5LIB_VERSION_PATCH     0
-#define HDF5LIB_VERSION_REVISION  3
-#define HDF5LIB_VERSION_STRING    "2.2.0.3"
+#define HDF5LIB_VERSION_MINOR     3
+#define HDF5LIB_VERSION_PATCH     1
+#define HDF5LIB_VERSION_REVISION  0
+#define HDF5LIB_VERSION_STRING    "2.3.1.0"
 
 #define HDF5LIB_VERSION_NUMBER(major, minor, patch, revision) \
   ((major) * 1000000 + (minor) * 10000 + (patch) * 100 + (revision))

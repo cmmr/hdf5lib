@@ -1,8 +1,8 @@
 /* Opens files that were corrupted on purpose, to check that HDF5 reports an
-   error for each instead of looping forever or writing outside its buffers.
-   Every case starts as a valid file made in memory, then has a few bytes
-   changed, so there are no fixtures to keep.  test-corrupt.r runs the cases in
-   a child R process, under a time limit. */
+   error for each instead of looping or recursing forever, or writing outside
+   its buffers.  Every case starts as a valid file made in memory, then has a
+   few bytes changed, so there are no fixtures to keep.  test-corrupt.r runs the
+   cases in a child R process, under a time limit. */
 
 #include <R.h>
 #include <Rinternals.h>
@@ -14,7 +14,7 @@
 /* HDF5's metadata checksum: not in the public headers, but in the library. */
 uint32_t H5_checksum_metadata(const void *data, size_t len, uint32_t initval);
 
-#define N_CASES 8
+#define N_CASES 12
 static const char *case_names[N_CASES] = {
   "global heap: free space object of size 0",
   "global heap: free space object smaller than its header",
@@ -23,7 +23,11 @@ static const char *case_names[N_CASES] = {
   "superblock: chunk B-tree rank of 0",
   "superblock extension: chunk B-tree rank of 0",
   "superblock extension: group B-tree rank of 0",
-  "superblock extension: symbol table leaf rank of 0"
+  "superblock extension: symbol table leaf rank of 0",
+  "attribute: reference datatype too small for a reference",
+  "contiguous storage: larger than any file",
+  "virtual dataset: its own source",
+  "virtual datasets: each the source of the other"
 };
 
 static void put_le(uint8_t *p, uint64_t value, int n) {
@@ -45,11 +49,13 @@ static uint8_t *find_bytes(uint8_t *buf, size_t n, const void *pattern, size_t l
 
 
 /* --- A Valid File --- */
-/* One dataset of variable-length strings, in a file whose chunk B-tree rank is
-   7 rather than the default 32, so that the file stores its B-tree ranks. */
+/* One dataset of variable-length strings, with an attribute of (null) object
+   references, in a file whose chunk B-tree rank is 7 rather than the default 32,
+   so that the file stores its B-tree ranks. */
 static uint8_t *make_file(int superblock_ext, size_t *size) {
 
   const char *strings[3] = {"one", "two", "a longer third string"};
+  hobj_ref_t  refs[3]    = {0, 0, 0};
   hsize_t     dim        = 3;
   uint8_t    *image      = NULL;
   ssize_t     n          = -1;
@@ -66,14 +72,16 @@ static uint8_t *make_file(int superblock_ext, size_t *size) {
   H5Tset_size(type, H5T_VARIABLE);
 
   hid_t dset = H5Dcreate2(fid, "strings", type, space, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
-  if (dset >= 0 && H5Dwrite(dset, type, H5S_ALL, H5S_ALL, H5P_DEFAULT, strings) >= 0 &&
+  hid_t attr = H5Acreate2(dset, "refs", H5T_STD_REF_OBJ, space, H5P_DEFAULT, H5P_DEFAULT);
+  if (attr >= 0 && H5Awrite(attr, H5T_STD_REF_OBJ, refs) >= 0 &&
+      H5Dwrite(dset, type, H5S_ALL, H5S_ALL, H5P_DEFAULT, strings) >= 0 &&
       H5Fflush(fid, H5F_SCOPE_GLOBAL) >= 0)
     n = H5Fget_file_image(fid, NULL, 0);
 
   if (n > 0 && (image = (uint8_t *)malloc((size_t)n)) != NULL)
     n = H5Fget_file_image(fid, image, (size_t)n);
 
-  H5Dclose(dset); H5Sclose(space); H5Tclose(type); H5Fclose(fid);
+  H5Aclose(attr); H5Dclose(dset); H5Sclose(space); H5Tclose(type); H5Fclose(fid);
   H5Pclose(fcpl); H5Pclose(fapl);
 
   *size = (n > 0) ? (size_t)n : 0;
@@ -140,6 +148,29 @@ static int corrupt_superblock_ext(uint8_t *image, size_t size, int which) {
   return 0;
 }
 
+/* An object reference's datatype: version 1, class 7, no flags, then its size.
+   The object header holding it is of the first version, without a checksum. */
+static int corrupt_attribute(uint8_t *image, size_t size) {
+  static const uint8_t datatype[8] = {0x17, 0, 0, 0, 8, 0, 0, 0};
+  uint8_t *p = find_bytes(image, size, datatype, sizeof(datatype));
+  if (p == NULL) return -1;
+  put_le(p + 4, 1, 4);
+  return 0;
+}
+
+/* The dataset's layout: version 3 or 4, class 1 (contiguous), then the storage's
+   address and size: 3 strings, at 16 bytes each. */
+static int corrupt_storage(uint8_t *image, size_t size) {
+  for (size_t i = 0; i + 18 <= size; i++) {
+    uint8_t *p = image + i;
+    if ((p[0] == 3 || p[0] == 4) && p[1] == 1 && get_le(p + 10, 8) == 48) {
+      put_le(p + 10, UINT64_C(1) << 63, 8);
+      return 0;
+    }
+  }
+  return -1;
+}
+
 static int corrupt_file(uint8_t *image, size_t size, int which) {
   switch (which) {
     case 0:  return corrupt_heap(image, size, 0, 0);
@@ -147,14 +178,17 @@ static int corrupt_file(uint8_t *image, size_t size, int which) {
     case 2:  return corrupt_heap(image, size, 1, UINT64_C(0xFFFFFFFFFFFFFFF9));
     case 3:  return corrupt_heap(image, size, 1, 1 << 20);
     case 4:  return corrupt_superblock(image, size);
+    case 8:  return corrupt_attribute(image, size);
+    case 9:  return corrupt_storage(image, size);
     default: return corrupt_superblock_ext(image, size, which - 5);
   }
 }
 
 
 /* --- Its Use --- */
-/* Read the strings, then add a dataset with several chunks and a group with
-   several members.  Returns 0 if all of it works, or -1. */
+/* Read the strings and references, add a dataset with several chunks and a group
+   with several members, then delete the strings, whether or not the rest went
+   well.  Returns 0 if all of it works, or -1. */
 static int use_file(uint8_t *image, size_t size) {
 
   int     result    = -1;
@@ -162,6 +196,7 @@ static int use_file(uint8_t *image, size_t size) {
   int     values[8] = {1, 2, 3, 4, 5, 6, 7, 8};
   hsize_t dim = 8, chunk = 1;
   char    name[16];
+  hobj_ref_t refs[3];
 
   hid_t fapl = H5Pcreate(H5P_FILE_ACCESS);
   H5Pset_fapl_core(fapl, 65536, 0);
@@ -174,13 +209,16 @@ static int use_file(uint8_t *image, size_t size) {
   hid_t type   = H5Tcopy(H5T_C_S1);
   hid_t space  = H5Screate_simple(1, &dim, NULL);
   hid_t dcpl   = H5Pcreate(H5P_DATASET_CREATE);
-  hid_t dset   = -1, chunks = -1, group = -1;
+  hid_t dset   = -1, chunks = -1, group = -1, attr = -1;
   H5Tset_size(type, H5T_VARIABLE);
   H5Pset_chunk(dcpl, 1, &chunk);
 
   if ((dset = H5Dopen2(fid, "strings", H5P_DEFAULT)) < 0) goto done;
   if (H5Dread(dset, type, H5S_ALL, H5S_ALL, H5P_DEFAULT, strs) < 0) goto done;
   if (strs[2] == NULL || strcmp(strs[2], "a longer third string") != 0) goto done;
+
+  if ((attr = H5Aopen(dset, "refs", H5P_DEFAULT)) < 0) goto done;
+  if (H5Aread(attr, H5T_STD_REF_OBJ, refs) < 0) goto done;
 
   chunks = H5Dcreate2(fid, "chunks", H5T_NATIVE_INT, space, H5P_DEFAULT, dcpl, H5P_DEFAULT);
   if (chunks < 0) goto done;
@@ -198,14 +236,50 @@ done:
   for (int i = 0; i < 3; i++) if (strs[i] != NULL) H5free_memory(strs[i]);
   if (group  >= 0) H5Gclose(group);
   if (chunks >= 0) H5Dclose(chunks);
+  if (attr   >= 0) H5Aclose(attr);
   if (dset   >= 0) H5Dclose(dset);
   H5Pclose(dcpl); H5Sclose(space); H5Tclose(type);
+  if (H5Ldelete(fid, "strings", H5P_DEFAULT) < 0) result = -1;
   if (H5Fclose(fid) < 0) result = -1;
   return result;
 }
 
 
-/* Run one case: 0 if the valid file works and the corrupted one is refused */
+/* --- Virtual Datasets in a Circle --- */
+/* These need no corruption: "one" takes its values from `source`, and "two"
+   from "one".  Returns 0 if reading and writing "one" and "two" all fail. */
+static int use_circle(const char *source) {
+
+  int     values[4] = {0, 0, 0, 0}, result = -1;
+  hsize_t dim       = 4;
+  hid_t   fapl      = H5Pcreate(H5P_FILE_ACCESS);
+  hid_t   space     = H5Screate_simple(1, &dim, NULL);
+  hid_t   dcpl1     = H5Pcreate(H5P_DATASET_CREATE);
+  hid_t   dcpl2     = H5Pcreate(H5P_DATASET_CREATE);
+
+  H5Pset_fapl_core(fapl, 65536, 0);
+  hid_t fid = H5Fcreate("circle_test.h5", H5F_ACC_TRUNC, H5P_DEFAULT, fapl);
+  H5Pset_virtual(dcpl1, space, ".", source, space);
+  H5Pset_virtual(dcpl2, space, ".", "one",  space);
+  hid_t one = H5Dcreate2(fid, "one", H5T_NATIVE_INT, space, H5P_DEFAULT, dcpl1, H5P_DEFAULT);
+  hid_t two = H5Dcreate2(fid, "two", H5T_NATIVE_INT, space, H5P_DEFAULT, dcpl2, H5P_DEFAULT);
+
+  if (one >= 0 && two >= 0 &&
+      H5Dread(one,  H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, values) < 0 &&
+      H5Dread(two,  H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, values) < 0 &&
+      H5Dwrite(one, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, values) < 0 &&
+      H5Dwrite(two, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, values) < 0)
+    result = 0;
+
+  if (one >= 0) H5Dclose(one);
+  if (two >= 0) H5Dclose(two);
+  H5Pclose(dcpl1); H5Pclose(dcpl2); H5Sclose(space); H5Pclose(fapl);
+  if (H5Fclose(fid) < 0) result = -1;
+  return result;
+}
+
+
+/* Run one case: its name if HDF5 reported an error, or an R error if not */
 SEXP C_corrupt_test(SEXP sexp_case) {
 
   int      which  = Rf_asInteger(sexp_case);
@@ -215,7 +289,13 @@ SEXP C_corrupt_test(SEXP sexp_case) {
   if (which < 0 || which >= N_CASES) return R_NilValue;
   H5Eset_auto2(H5E_DEFAULT, NULL, NULL);
 
-  uint8_t *image = make_file(which > 4, &size);
+  if (which >= 10) {
+    if (use_circle(which == 10 ? "one" : "two") < 0)
+      Rf_error("%s: HDF5 reported no error", case_names[which]);
+    return Rf_mkString(case_names[which]);
+  }
+
+  uint8_t *image = make_file(which >= 5 && which <= 7, &size);
   if (image == NULL) Rf_error("Could not make a file to corrupt");
 
   valid     = use_file(image, size) == 0;

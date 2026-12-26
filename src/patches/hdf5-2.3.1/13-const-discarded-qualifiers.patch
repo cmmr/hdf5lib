@@ -1,0 +1,59 @@
+diff -ru src/hdf5-orig/src/H5FDfamily.c src/hdf5-2.3.1/src/H5FDfamily.c
+--- src/hdf5-orig/src/H5FDfamily.c	2026-12-26 02:55:05.305493917 +0000
++++ src/hdf5-2.3.1/src/H5FDfamily.c	2026-12-26 02:55:05.320180950 +0000
+@@ -214,7 +214,7 @@
+     const char *suffix           = "-%06d";
+     size_t      old_filename_len = 0;
+     size_t      new_filename_len = 0;
+-    char       *file_extension   = NULL;
++    const char *file_extension   = NULL;
+     char       *tmp_buffer       = NULL;
+     char       *ret_value        = NULL;
+ 
+diff -ru src/hdf5-orig/src/H5FDsplitter.c src/hdf5-2.3.1/src/H5FDsplitter.c
+--- src/hdf5-orig/src/H5FDsplitter.c	2026-12-26 02:55:05.315729144 +0000
++++ src/hdf5-2.3.1/src/H5FDsplitter.c	2026-12-26 02:55:05.322103361 +0000
+@@ -495,7 +495,7 @@
+ {
+     const char *suffix           = "_wo";
+     size_t      old_filename_len = 0;
+-    char       *file_extension   = NULL;
++    const char *file_extension   = NULL;
+     herr_t      ret_value        = SUCCEED;
+ 
+     FUNC_ENTER_PACKAGE
+diff -ru src/hdf5-orig/src/H5Fint.c src/hdf5-2.3.1/src/H5Fint.c
+--- src/hdf5-orig/src/H5Fint.c	2026-12-26 02:55:05.311561103 +0000
++++ src/hdf5-2.3.1/src/H5Fint.c	2026-12-26 02:55:05.324546825 +0000
+@@ -888,7 +888,7 @@
+ 
+         /* Adjust temporary file name if file not opened */
+         if (NULL == src_file) {
+-            char *ptr;
++            const char *ptr;
+ 
+             /* Get last component of file_name */
+             H5_GET_LAST_DELIMITER(file_name, ptr)
+diff -ru src/hdf5-orig/src/H5system.c src/hdf5-2.3.1/src/H5system.c
+--- src/hdf5-orig/src/H5system.c	2026-12-26 02:55:05.313178565 +0000
++++ src/hdf5-2.3.1/src/H5system.c	2026-12-26 02:55:05.325542555 +0000
+@@ -1044,8 +1044,8 @@
+ herr_t
+ H5_dirname(const char *path, char **dirname)
+ {
+-    char  *sep;
+-    char  *out       = NULL;
++    const char *sep;
++    char       *out = NULL;
+     herr_t ret_value = SUCCEED;
+ 
+     FUNC_ENTER_NOAPI_NOINIT
+@@ -1328,7 +1328,7 @@
+         free(arg);
+     }
+     else {
+-        char *cp; /* pointer into current token */
++        const char *cp; /* pointer into current token */
+ 
+         /* short command line option */
+         optchar = argv[H5_optind][sp];

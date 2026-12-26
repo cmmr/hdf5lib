@@ -1,0 +1,85 @@
+diff -ru src/hdf5-orig/src/H5Dvirtual.c src/hdf5-2.3.1/src/H5Dvirtual.c
+--- src/hdf5-orig/src/H5Dvirtual.c
++++ src/hdf5-2.3.1/src/H5Dvirtual.c
+@@ -112,6 +112,7 @@ static herr_t H5D__virtual_flush(H5D_t *dset);
+ 
+ /* Other functions */
+ static herr_t H5D__virtual_free_layout_mappings(H5O_storage_virtual_t *virt);
++static bool   H5D__virtual_leads_to(const H5D_shared_t *shared, const H5D_shared_t *target);
+ static herr_t H5D__virtual_open_source_dset(const H5D_t *vdset, H5O_storage_virtual_ent_t *virtual_ent,
+                                             H5O_storage_virtual_srcdset_t *source_dset);
+ static herr_t H5D__virtual_reset_source_dset(H5O_storage_virtual_ent_t     *virtual_ent,
+@@ -1374,6 +1375,54 @@ done:
+     FUNC_LEAVE_NOAPI(ret_value)
+ } /* end H5D__virtual_delete */
+ 
++/*-------------------------------------------------------------------------
++ * Function:    H5D__virtual_leads_to
++ *
++ * Purpose:     Checks whether a dataset is TARGET, or a virtual dataset
++ *              that has TARGET among its open source datasets, directly or
++ *              through other virtual datasets.  This ends because no such
++ *              circle is ever opened: see H5D__virtual_open_source_dset().
++ *
++ * Return:      true/false
++ *
++ *-------------------------------------------------------------------------
++ */
++static bool
++H5D__virtual_leads_to(const H5D_shared_t *shared, const H5D_shared_t *target)
++{
++    const H5O_storage_virtual_t *storage;           /* Convenient pointer into layout struct */
++    size_t                       i, j;              /* Local index variables */
++    bool                         ret_value = false; /* Return value */
++
++    FUNC_ENTER_PACKAGE_NOERR
++
++    assert(shared);
++    assert(target);
++
++    if (shared == target)
++        HGOTO_DONE(true);
++
++    if (H5D_VIRTUAL == shared->layout.type) {
++        storage = &shared->layout.storage.u.virt;
++
++        for (i = 0; i < storage->list_nused; i++) {
++            const H5O_storage_virtual_ent_t *ent = &storage->list[i];
++
++            /* Check for "printf" source dataset resolution */
++            if (ent->psfn_nsubs || ent->psdn_nsubs) {
++                for (j = 0; j < ent->sub_dset_nused; j++)
++                    if (ent->sub_dset[j].dset && H5D__virtual_leads_to(ent->sub_dset[j].dset->shared, target))
++                        HGOTO_DONE(true);
++            } /* end if */
++            else if (ent->source_dset.dset && H5D__virtual_leads_to(ent->source_dset.dset->shared, target))
++                HGOTO_DONE(true);
++        } /* end for */
++    }     /* end if */
++
++done:
++    FUNC_LEAVE_NOAPI(ret_value)
++} /* end H5D__virtual_leads_to() */
++
+ /*-------------------------------------------------------------------------
+  * Function:    H5D__virtual_open_source_dset
+  *
+@@ -1444,6 +1493,18 @@ H5D__virtual_open_source_dset(const H5D_t *vdset, H5O_storage_virtual_ent_t *vir
+                                                     vdset->shared->layout.storage.u.virt.source_dapl)))
+                 HGOTO_ERROR(H5E_DATASET, H5E_CANTOPENOBJ, FAIL, "unable to open source dataset");
+ 
++            /* Refuse a source that leads back to this virtual dataset.  Reading,
++             * writing or flushing either would recurse without end, and neither
++             * could be closed, as each would hold the other open.
++             */
++            if (H5D__virtual_leads_to(source_dset->dset->shared, vdset->shared)) {
++                if (H5D_close(source_dset->dset) < 0)
++                    HDONE_ERROR(H5E_DATASET, H5E_CLOSEERROR, FAIL, "unable to close source dataset");
++                source_dset->dset = NULL;
++                HGOTO_ERROR(H5E_DATASET, H5E_BADVALUE, FAIL, "virtual dataset is its own source, through '%s'",
++                            source_dset->dset_name);
++            } /* end if */
++
+             /* A hyperslab or point selection has its own rank, which must
+              * match the source dataset's.  An "all" or "none" selection takes
+              * its extent from the source dataset, so it fits any rank.  This

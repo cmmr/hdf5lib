@@ -258,14 +258,25 @@ static htri_t H5Z_zfp_can_apply(hid_t dcpl_id, hid_t type_id, hid_t chunk_space_
     hsize_t dims_used[H5S_MAX_RANK];
     zfp_type zt;
     const char *why;
+    unsigned int flags = 0;
+    size_t cd_nelmts = 0;
     htri_t retval = 0;
 
     if ((int) stream_word_bits != 8)
         PUSH_AND_GOTO(H5E_CANTINIT, -1, "ZFP lib not compiled with -DBIT_STREAM_WORD_TYPE=uint8");
 
-    /* A mandatory filter that cannot apply fails H5Dcreate2(), with this reason */
-    if (0 == (retval = zfp_chunk_supported(type_id, chunk_space_id, &zt, &ndims_used, dims_used, &why)))
+    if (0 == (retval = zfp_chunk_supported(type_id, chunk_space_id, &zt, &ndims_used, dims_used, &why))) {
+        /* From 2.3.0 on, HDF5 skips an optional filter that cannot apply, its
+           set_local() included.  Say it can, so that set_local() still records
+           the values that make any ZFP filter refuse the dataset's chunks,
+           whichever HDF5 and plugin write to it later. */
+        if (0 <= H5Pget_filter_by_id(dcpl_id, H5Z_FILTER_ZFP, &flags, &cd_nelmts, NULL, 0, NULL, NULL) &&
+            (flags & H5Z_FLAG_OPTIONAL))
+            return 1;
+
+        /* A mandatory filter that cannot apply fails H5Dcreate2(), with this reason */
         H5Epush(H5E_DEFAULT, __FILE__, __func__, __LINE__, H5E_ERR_CLS, H5E_PLINE, H5E_CANAPPLY, "%s", why);
+    }
 
 done:
     return retval;

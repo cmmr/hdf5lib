@@ -1,7 +1,11 @@
-# hdf5lib 2.2.0.3
+# hdf5lib 2.3.1.0
 
-* Fixed an endless loop in HDF5, which R could not interrupt, when a corrupt file's global heap (where variable-length strings and virtual dataset mappings are stored) holds a free space object of size 0. HDF5 now reports an error.
-* Fixed HDF5 writing outside its buffers when adding a chunked dataset or a group to a corrupt file whose superblock gives a B-tree or symbol table rank of 0. HDF5 now refuses to open such a file.
+* Fixed an endless loop in HDF5, which R could not interrupt, when a corrupt file's global heap (where variable-length strings and virtual dataset mappings are stored) holds a free space object of size 0.
+* Fixed HDF5 reading or writing outside its buffers on corrupt files: when adding a chunked dataset or a group to one whose superblock gives a B-tree or symbol table rank of 0, when using an attribute whose reference or variable-length datatype has the wrong size, and when deleting a dataset that claims to be larger than any file.
+* Virtual datasets that are their own source, directly or through other virtual datasets, are now refused. Using one used to overflow the stack.
+* Updated HDF5 to 2.3.1, which fixes more than 20 CVEs. Files written with either version of hdf5lib can be read with the other.
+* Reading a virtual dataset now fails if a mapping selects elements its source dataset does not have (changed in HDF5 2.3.1). It used to return undefined values, or the wrong ones.
+* Dropped the patch for HDF5's uninitialized modification time, which is fixed upstream.
 
 
 

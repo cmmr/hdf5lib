@@ -1,0 +1,56 @@
+diff -ru src/hdf5-orig/src/H5.c src/hdf5-2.3.1/src/H5.c
+--- src/hdf5-orig/src/H5.c	2026-12-26 02:55:04.372665162 +0000
++++ src/hdf5-2.3.1/src/H5.c	2026-12-26 02:55:04.378824811 +0000
+@@ -384,8 +384,8 @@
+      */
+ #define DOWN(F)                                                                                              \
+     (((n = H5##F##_term_package()) && (at + 8) < sizeof loop)                                                \
+-         ? (sprintf(loop + at, "%s%s", (at ? "," : ""), #F), at += strlen(loop + at), n)                     \
+-         : ((n > 0 && (at + 5) < sizeof loop) ? (sprintf(loop + at, "..."), at += strlen(loop + at), n)      \
++         ? (snprintf(loop + at, sizeof(loop) - at, "%s%s", (at ? "," : ""), #F), at += strlen(loop + at), n) \
++         : ((n > 0 && (at + 5) < sizeof loop) ? (snprintf(loop + at, sizeof(loop) - at, "..."), at += strlen(loop + at), n) \
+                                               : n))
+ 
+     do {
+diff -ru src/hdf5-orig/src/H5Eint.c src/hdf5-2.3.1/src/H5Eint.c
+--- src/hdf5-orig/src/H5Eint.c	2026-12-26 02:55:04.352650564 +0000
++++ src/hdf5-2.3.1/src/H5Eint.c	2026-12-26 02:55:04.379449095 +0000
+@@ -1483,7 +1483,7 @@
+ H5E_get_default_auto_func(H5E_auto2_t *func)
+ {
+     H5E_stack_t  *estack;              /* Error stack to operate on */
+-    H5E_auto_op_t op;                  /* Error stack function */
++    H5E_auto_op_t op        = {0};     /* Error stack function */
+     herr_t        ret_value = SUCCEED; /* Return value */
+ 
+     FUNC_ENTER_NOAPI(FAIL)
+diff -ru src/hdf5-orig/src/H5FDmulti.c src/hdf5-2.3.1/src/H5FDmulti.c
+--- src/hdf5-orig/src/H5FDmulti.c	2026-12-26 02:55:04.370352571 +0000
++++ src/hdf5-2.3.1/src/H5FDmulti.c	2026-12-26 02:55:04.380510095 +0000
+@@ -26,12 +26,14 @@
+ 
+ #include "H5warnings.h"
+ 
++#if __STDC_VERSION__ <= 201710L
+ #ifndef false
+ #define false 0
+ #endif
+ #ifndef true
+ #define true 1
+ #endif
++#endif
+ 
+ /* Windows doesn't like some POSIX names and redefines them with an
+  * underscore
+diff -ru src/hdf5-orig/src/H5system.c src/hdf5-2.3.1/src/H5system.c
+--- src/hdf5-orig/src/H5system.c	2026-12-26 02:55:04.354421825 +0000
++++ src/hdf5-2.3.1/src/H5system.c	2026-12-26 02:55:04.381156857 +0000
+@@ -339,7 +339,7 @@
+     return (int)_putenv_s(name, value);
+ } /* end Wsetenv() */
+ 
+-#ifdef H5_HAVE_WIN32_API
++#ifdef _MSC_VER
+ #pragma comment(lib, "advapi32.lib")
+ #endif
+ 
