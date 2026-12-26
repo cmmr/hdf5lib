@@ -3,7 +3,7 @@
 # bundled with the hdf5lib source package.
 
 
-VER <- '1.5.7'
+VER <- '1.6.0'
 
 
 # Download and extract the zstd codebase

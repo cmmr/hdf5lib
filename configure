@@ -2,17 +2,17 @@
 set -e
 
 HDF5_VER="2.3.1"
-BLOSC1_VER="1.21.6"
-BLOSC2_VER="3.3.3"
+BLOSC1_VER="1.21.7"
+BLOSC2_VER="3.10.1"
 BSHUF_VER="0.5.2"
 BZIP2_VER="1.0.8"
-LIBAEC_VER="1.1.7"
-LZ4_VER="1.10.0"
+LIBAEC_VER="1.1.8"
+LZ4_VER="1.12.0"
 LZF_VER="3.6"
-CSNAPPY_VER="6c10c30"
+CSNAPPY_VER="1.1.0"
 ZFP_VER="1.0.1"
 ZLIBNG_VER="2.3.3"
-ZSTD_VER="1.5.7"
+ZSTD_VER="1.6.0"
 
 
 # 1. Prepare Build and Install Directories -------------------------------------

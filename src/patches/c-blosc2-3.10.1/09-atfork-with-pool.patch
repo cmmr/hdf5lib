@@ -1,0 +1,26 @@
+diff -ru src/c-blosc2-orig/blosc/blosc2.c src/c-blosc2-3.10.1/blosc/blosc2.c
+--- src/c-blosc2-orig/blosc/blosc2.c
++++ src/c-blosc2-3.10.1/blosc/blosc2.c
+@@ -6084,6 +6084,11 @@ static int attach_shared_pool(blosc2_context *context) {
+   struct blosc_shared_pool *pool;
+ 
+   blosc2_init();
++  /* hdf5lib: registered here rather than by blosc2_init(), as only a process
++     with a thread pool needs these handlers.  Not every system drops them when
++     a shared library is unloaded (an R package's, by unloadNamespace()), after
++     which the next fork() would crash. */
++  pthread_once(&atfork_once, register_atfork);
+   static_lock(&pool_registry_mutex);
+   pool = find_shared_pool_locked(context->nthreads);
+   if (pool == NULL) {
+@@ -6818,10 +6823,6 @@ void blosc2_init(void) {
+   /* Return if Blosc is already initialized */
+   if (load_acquire_int(&g_initlib) == BLOSC_STATE_INITIALIZED) return;
+ 
+-#if !defined(_WIN32)
+-  /* Before g_init_lock is taken: from now on a fork() waits for it */
+-  pthread_once(&atfork_once, register_atfork);
+-#endif
+   static_lock(&g_init_lock);
+   /* Teardown drops this lock while joining prefetch workers.  Wait without
+      holding it so the destroyer can finish; never reinitialize live globals. */

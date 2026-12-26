@@ -1,0 +1,22 @@
+diff -ru src/c-blosc2-orig/blosc/blosc2.c src/c-blosc2-3.10.1/blosc/blosc2.c
+--- src/c-blosc2-orig/blosc/blosc2.c
++++ src/c-blosc2-3.10.1/blosc/blosc2.c
+@@ -1083,6 +1083,9 @@ static int blosc2_initialize_context_from_header(blosc2_context* context, blosc_
+   if (context->compcode == BLOSC_UDCODEC_FORMAT) {
+     context->compcode = header->udcompcode;
+   }
++  else if (context->compcode == 2) {
++    context->compcode = 3; /* Route legacy format 2 to the Snappy plugin compcode */
++  }
+   if (context->blosc2_flags2 & BLOSC2_VL_BLOCKS) {
+     context->nblocks = header->blocksize;
+     context->leftover = 0;
+@@ -2526,7 +2529,7 @@ static int blosc_d(
+             (tmp2 == thread_context->tmp2 ? thread_context->tmp3 : thread_context->tmp2) : tmp;
+         nbytes = blizz_decompress(src, cbytes, _dest, neblock, typesize, blizz_tmp, tmp2);
+       }
+-      else if (compformat == BLOSC_UDCODEC_FORMAT) {
++      else if (compformat == BLOSC_UDCODEC_FORMAT || compformat == 2) {
+         bool getcell = false;
+ 
+ #if defined(HAVE_ZFP)

@@ -3,7 +3,7 @@
 # bundled with the hdf5lib source package.
 
 
-VER <- '1.21.6'
+VER <- '1.21.7'
 
 
 # Download and extract the blosc codebase

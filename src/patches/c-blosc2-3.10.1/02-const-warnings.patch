@@ -1,0 +1,12 @@
+diff -ru src/c-blosc2-orig/blosc/frame.c src/c-blosc2-3.10.1/blosc/frame.c
+--- src/c-blosc2-orig/blosc/frame.c
++++ src/c-blosc2-3.10.1/blosc/frame.c
+@@ -2176,7 +2176,7 @@ int frame_update_trailer(blosc2_frame_s* frame, blosc2_schunk* schunk) {
+ // Remove a file:/// prefix
+ // This is a temporary workaround for allowing to use proper URLs for local files/dirs
+ static char* normalize_urlpath(const char* urlpath) {
+-  char* localpath = strstr(urlpath, "file:///");
++  char* localpath = (char*)strstr(urlpath, "file:///");
+   if (localpath == urlpath) {
+     // There is a file:/// prefix.  Get rid of it.
+     localpath += strlen("file:///");

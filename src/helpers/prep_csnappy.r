@@ -3,12 +3,12 @@
 # bundled with the hdf5lib source package.
 
 
-VER <- '6c10c305e8dde193546e6b33cf8a785d5dc123e2'
+VER <- '1.1.0'
 
 
 # Download and extract the csnappy codebase
-baseurl <- "https://github.com/zeevt/csnappy/archive/"
-url     <- paste0(baseurl, VER, '.tar.gz')
+baseurl <- "https://github.com/zeevt/csnappy/archive/refs/tags/"
+url     <- paste0(baseurl, 'v', VER, '.tar.gz')
 tarfile <- file.path('src', paste0("csnappy-", VER, ".tar.gz"))
 exdir   <- file.path('src', paste0("csnappy-", VER))
 cached  <- file.path('src', paste0("csnappy-", VER, "-orig.tar.gz"))
@@ -29,16 +29,7 @@ utils::untar(
   files   = paste0(paste0("csnappy-", VER, "/"), c(
     'csnappy_compress.c', 'csnappy_decompress.c',
     'csnappy.h', 'csnappy_compat.h', 
-    'csnappy_internal.h', 'csnappy_internal_userspace.h'  )))
-
-# Rename directory
-file.rename(
-  from = paste0("src/csnappy-", VER),
-  to   = paste0("src/csnappy-", substr(VER, 1, 7)))
-
-VER   <- substr(VER, 1, 7)
-exdir <- file.path('src', paste0("csnappy-", VER))
-
+    'csnappy_internal.h', 'csnappy_internal_userspace.h', 'LICENSE' )))
 
 # # Apply patches
 # cat('Applying csnappy patches files...\n')

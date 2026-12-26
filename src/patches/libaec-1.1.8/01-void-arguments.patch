@@ -1,0 +1,33 @@
+diff -ru src/libaec-orig/src/sz_compat.c src/libaec-1.1.8/src/sz_compat.c
+--- src/libaec-orig/src/sz_compat.c	2026-12-26 03:08:37.071263831 +0000
++++ src/libaec-1.1.8/src/sz_compat.c	2026-12-26 03:08:37.072908013 +0000
+@@ -323,4 +323,4 @@
+ }
+ 
+ /* netcdf searches for SZ_Compress in configure */
+-char SZ_Compress() { return SZ_OK; }
++char SZ_Compress(void) { return SZ_OK; }
+diff -ru src/libaec-orig/src/vector.c src/libaec-1.1.8/src/vector.c
+--- src/libaec-orig/src/vector.c	2026-12-26 03:08:37.071086461 +0000
++++ src/libaec-1.1.8/src/vector.c	2026-12-26 03:08:37.073478032 +0000
+@@ -10,7 +10,7 @@
+     exit(1); \
+   }
+ 
+-struct vector_t* vector_create()
++struct vector_t* vector_create(void)
+ {
+   struct vector_t *vec = malloc(sizeof(struct vector_t));
+   if (vec == NULL)
+diff -ru src/libaec-orig/src/vector.h src/libaec-1.1.8/src/vector.h
+--- src/libaec-orig/src/vector.h	2026-12-26 03:08:37.071284648 +0000
++++ src/libaec-1.1.8/src/vector.h	2026-12-26 03:08:37.073656509 +0000
+@@ -9,7 +9,7 @@
+     size_t *values;
+ };
+ 
+-struct vector_t*  vector_create();
++struct vector_t*  vector_create(void);
+ void vector_destroy(struct vector_t* vec);
+ size_t vector_size(struct vector_t* vec);
+ void vector_push_back(struct vector_t *vec, size_t offset);

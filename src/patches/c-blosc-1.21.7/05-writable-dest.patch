@@ -1,0 +1,32 @@
+diff -ru src/c-blosc-orig/blosc/shuffle.c src/c-blosc-1.21.7/blosc/shuffle.c
+--- src/c-blosc-orig/blosc/shuffle.c
++++ src/c-blosc-1.21.7/blosc/shuffle.c
+@@ -37,8 +37,8 @@
+ 
+ 
+ /*  Define function pointer types for shuffle/unshuffle routines. */
+-typedef void(*shuffle_func)(const size_t, const size_t, const uint8_t*, const uint8_t*);
+-typedef void(*unshuffle_func)(const size_t, const size_t, const uint8_t*, const uint8_t*);
++typedef void(*shuffle_func)(const size_t, const size_t, const uint8_t*, uint8_t*);
++typedef void(*unshuffle_func)(const size_t, const size_t, const uint8_t*, uint8_t*);
+ typedef int64_t(*bitshuffle_func)(void*, void*, const size_t, const size_t, void*);
+ typedef int64_t(*bitunshuffle_func)(void*, void*, const size_t, const size_t, void*);
+ 
+@@ -363,7 +363,7 @@ blosc_internal_shuffle(const size_t bytesoftype, const size_t blocksize,
+ 
+   /*  The implementation is initialized.
+       Dispatch to it's shuffle routine. */
+-  (host_implementation.shuffle)(bytesoftype, blocksize, _src, _dest);
++  (host_implementation.shuffle)(bytesoftype, blocksize, _src, (uint8_t*)_dest);
+ }
+ 
+ /*  Unshuffle a block by dynamically dispatching to the appropriate
+@@ -376,7 +376,7 @@ blosc_internal_unshuffle(const size_t bytesoftype, const size_t blocksize,
+ 
+   /*  The implementation is initialized.
+       Dispatch to it's unshuffle routine. */
+-  (host_implementation.unshuffle)(bytesoftype, blocksize, _src, _dest);
++  (host_implementation.unshuffle)(bytesoftype, blocksize, _src, (uint8_t*)_dest);
+ }
+ 
+ /*  Bit-shuffle a block by dynamically dispatching to the appropriate

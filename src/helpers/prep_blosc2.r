@@ -3,7 +3,7 @@
 # bundled with the hdf5lib source package.
 
 
-VER <- '3.3.3'
+VER <- '3.10.1'
 
 
 # Download and extract the blosc2 codebase
@@ -35,6 +35,7 @@ utils::untar(
         'blosc2.c', 'blosclz.c', 'blosc2-stdio.c', 'directories.c', 
         'fastcopy.c', 'stune.c', 'timestamp.c', 'schunk.c', 'frame.c', 
         'sframe.c', 'b2nd.c', 'b2nd_utils.c', 'delta.c', 'trunc-prec.c', 
+        'bytedelta.c', 'blizz.c', 'blizz-nf12.c', 'prefetch.c',
         'shuffle.c', 'shuffle-generic.c', 'bitshuffle-generic.c' )),
       paste0('plugins/codecs/ndlz/', c(
         'ndlz.h', 'ndlz.c', 'ndlz-private.h', 'xxhash.h', 'xxhash.c',

@@ -3,7 +3,7 @@
 # bundled with the hdf5lib source package.
 
 
-VER <- '1.10.0'
+VER <- '1.12.0'
 
 
 # Download and extract the lz4 codebase

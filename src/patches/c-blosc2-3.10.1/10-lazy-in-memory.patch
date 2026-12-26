@@ -1,0 +1,38 @@
+diff -ru src/c-blosc2-orig/blosc/blosc2.c src/c-blosc2-3.10.1/blosc/blosc2.c
+--- src/c-blosc2-orig/blosc/blosc2.c
++++ src/c-blosc2-3.10.1/blosc/blosc2.c
+@@ -2205,6 +2205,12 @@ static int blosc_d(
+       return BLOSC2_ERROR_INVALID_PARAM;
+     }
+     blosc2_frame_s* frame = (blosc2_frame_s*)context->schunk->frame;
++    /* hdf5lib: only frames on disk give out lazy chunks, so in a frame in memory
++       (such as an HDF5 chunk) the flag is corrupt: there is no file to read. */
++    if (frame->urlpath == NULL) {
++      BLOSC_TRACE_ERROR("Lazy chunk in a frame without a file.");
++      return BLOSC2_ERROR_INVALID_HEADER;
++    }
+     size_t bstarts_nbytes;
+     size_t trailer_offset;
+     size_t block_csizes_nbytes;
+@@ -2230,8 +2236,9 @@ static int blosc_d(
+       BLOSC_TRACE_ERROR("Invalid block index in lazy trailer.");
+       return BLOSC2_ERROR_INVALID_HEADER;
+     }
+-    int32_t *block_csizes = (int32_t *)(src + trailer_offset + sizeof(int32_t) + sizeof(int64_t));
+-    int32_t block_csize = block_csizes[nblock];
++    int32_t block_csize;
++    memcpy(&block_csize, src + trailer_offset + sizeof(int32_t) + sizeof(int64_t) +
++           (size_t)nblock * sizeof(int32_t), sizeof(block_csize));
+     int32_t max_lazy_block_csize = context->blocksize + context->typesize * (signed)sizeof(int32_t);
+     if (block_csize <= 0 || block_csize > max_lazy_block_csize) {
+       BLOSC_TRACE_ERROR("Invalid lazy block size in trailer.");
+@@ -4706,7 +4713,8 @@ static int decompress_single_vlblock(blosc2_context* context, int32_t nblock,
+     int64_t chunk_offset;
+     memcpy(&nchunk_lazy, context->src + trailer_offset, sizeof(nchunk_lazy));
+     memcpy(&chunk_offset, context->src + trailer_offset + (int32_t)sizeof(int32_t), sizeof(chunk_offset));
+-    int32_t block_csize = *(const int32_t*)(context->src + block_csize_pos);
++    int32_t block_csize;
++    memcpy(&block_csize, context->src + block_csize_pos, sizeof(block_csize));
+     if (block_csize < (int32_t)sizeof(int32_t)) {
+       BLOSC_TRACE_ERROR("Lazy VL block compressed size is too small.");
+       return BLOSC2_ERROR_INVALID_HEADER;

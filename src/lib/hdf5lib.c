@@ -127,15 +127,17 @@ static int shim_registered[N_SHIMS] = {0};
 
 /* HDF5 runs this as it shuts down, at H5close() or at exit.  Both Blosc plugins
    keep worker threads between chunks: c-blosc in its global pool, the Blosc2
-   plugin in its cached contexts.  Join them here, so that a process does not end
-   with them still running (valgrind reports their thread-local storage as
-   "possibly lost").  Both calls are safe in a forked child, which has none.  A
-   Windows process that is exiting has no threads left to join, and returns
-   their memory to the system itself. */
+   plugin in its cached contexts, and c-blosc2 in pools it holds on to once no
+   context uses them.  Join them here, so that a process does not end with them
+   still running (valgrind reports their thread-local storage as "possibly
+   lost").  These calls are safe in a forked child, which has none.  A Windows
+   process that is exiting has no threads left to join, and returns their memory
+   to the system itself. */
 static void release_blosc_threads(void *ctx) {
   (void)ctx;
   if (hdf5lib_blosc_threads_gone()) return;
   blosc2_plugin_free_contexts();
+  blosc2_free_resources();
   blosc_free_resources();
 }
 
